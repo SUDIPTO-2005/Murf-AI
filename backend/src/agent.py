@@ -1,4 +1,13 @@
 import logging
+import sys
+import os
+
+if sys.platform == "win32":
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+        sys.stderr.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
 
 from dotenv import load_dotenv
 from livekit import rtc
@@ -13,7 +22,6 @@ from livekit.agents import (
     tokenize,
     room_io,
 )
-import os
 from livekit.plugins import murf, silero, deepgram, noise_cancellation, openai
 from livekit.plugins.turn_detector.multilingual import MultilingualModel
 
