@@ -119,6 +119,72 @@
     @apply border-foreground/20 outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground selection:bg-violet-500/20 selection:text-violet-600 dark:selection:text-violet-300;
   }
 }
+
+/* Custom Voice Orb & SaaS Animations */
+@keyframes orbPulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.85;
+    filter: blur(8px);
+  }
+  50% {
+    transform: scale(1.15);
+    opacity: 1;
+    filter: blur(14px);
+  }
+}
+
+@keyframes orbRotate {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes rippleWave {
+  0% {
+    transform: scale(0.9);
+    opacity: 0.8;
+  }
+  100% {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+
+.animate-orb-pulse {
+  animation: orbPulse 3s ease-in-out infinite;
+}
+
+.animate-orb-rotate {
+  animation: orbRotate 12s linear infinite;
+}
+
+.animate-ripple {
+  animation: rippleWave 2s cubic-bezier(0, 0.2, 0.8, 1) infinite;
+}
+
+/* Subtle custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(139, 92, 246, 0.2);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(139, 92, 246, 0.4);
+}
+

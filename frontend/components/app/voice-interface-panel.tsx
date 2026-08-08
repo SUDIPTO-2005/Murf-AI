@@ -1,0 +1,152 @@
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import { VoiceOrb, AgentState } from '@/components/app/voice-orb';
+import { VoiceControls } from '@/components/app/voice-controls';
+import { Sparkles, Radio } from 'lucide-react';
+import { cn } from '@/lib/shadcn/utils';
+
+interface VoiceInterfacePanelProps {
+  isConnected: boolean;
+  onStartCall: () => void;
+  onEndCall: () => void;
+}
+
+export function VoiceInterfacePanel({
+  isConnected,
+  onStartCall,
+  onEndCall,
+}: VoiceInterfacePanelProps) {
+  const [agentState, setAgentState] = useState<AgentState>('idle');
+  const [isMuted, setIsMuted] = useState(false);
+  const [isSpeakerMuted, setIsSpeakerMuted] = useState(false);
+  const [permissionError, setPermissionError] = useState(false);
+  const [audioLevel, setAudioLevel] = useState(0);
+
+  // Handle agent state sync with LiveKit connection status
+  useEffect(() => {
+    if (isConnected) {
+      setAgentState('listening');
+      // Simulate speech listening waveform
+      const interval = setInterval(() => {
+        setAudioLevel(Math.random() * 0.8 + 0.2);
+      }, 300);
+      return () => clearInterval(interval);
+    } else {
+      setAgentState('idle');
+      setAudioLevel(0);
+    }
+  }, [isConnected]);
+
+  const handleRestart = () => {
+    setAgentState(isConnected ? 'listening' : 'idle');
+  };
+
+  return (
+    <div className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-6 lg:px-8">
+      
+      {/* Voice Interface Glass Card Container */}
+      <div className="relative rounded-3xl border border-border/70 bg-card/85 p-6 shadow-2xl backdrop-blur-2xl dark:border-border/50 md:p-8">
+        
+        {/* Panel Header: Agent Avatar & Dynamic Status */}
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pb-6 border-b border-border/50">
+          
+          {/* Agent Avatar Pill */}
+          <div className="flex items-center gap-3">
+            <div className="relative flex size-12 items-center justify-center rounded-2xl bg-gradient-to-tr from-violet-600 via-indigo-600 to-blue-500 text-white shadow-lg shadow-violet-500/25">
+              <Sparkles className="size-6 animate-pulse" />
+              <span className="absolute -bottom-0.5 -right-0.5 flex size-3">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex size-3 rounded-full bg-emerald-500" />
+              </span>
+            </div>
+
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-lg font-bold text-foreground tracking-tight">Vyapar AI Voice Agent</h2>
+                <span className="rounded-full bg-violet-500/10 px-2 py-0.5 text-[10px] font-bold text-violet-600 dark:bg-violet-500/20 dark:text-violet-300">
+                  Devanagari
+                </span>
+              </div>
+
+              {/* Five Prompted Agent States */}
+              <div className="flex items-center gap-2 mt-0.5">
+                {agentState === 'idle' && (
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-violet-600 dark:text-violet-400">
+                    <span className="size-2 rounded-full bg-violet-500" />
+                    ● Ready to help
+                  </span>
+                )}
+                {agentState === 'connecting' && (
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-amber-600 dark:text-amber-400">
+                    <span className="size-2 rounded-full bg-amber-500 animate-ping" />
+                    ● Connecting to Murf Falcon...
+                  </span>
+                )}
+                {agentState === 'listening' && (
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-cyan-600 dark:text-cyan-400">
+                    <span className="size-2 rounded-full bg-cyan-500 animate-pulse" />
+                    🎙 Listening...
+                  </span>
+                )}
+                {agentState === 'processing' && (
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-purple-600 dark:text-purple-400">
+                    <span className="size-2 rounded-full bg-purple-500 animate-ping" />
+                    ◌ Thinking...
+                  </span>
+                )}
+                {agentState === 'speaking' && (
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                    <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
+                    🔊 Vyapar AI is speaking...
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Technology Engine Badge */}
+          <div className="flex items-center gap-2 rounded-2xl border border-border/60 bg-muted/50 px-3.5 py-1.5 text-xs font-semibold text-muted-foreground">
+            <Radio className="size-3.5 text-violet-500 shrink-0" />
+            <span>Murf Falcon TTS Engine Active</span>
+          </div>
+        </div>
+
+        {/* Voice Orb & Interactive Controls */}
+        <div className="mt-8 flex flex-col items-center justify-center py-4">
+          <VoiceOrb
+            state={agentState}
+            audioLevel={audioLevel}
+            onClick={() => {
+              if (!isConnected) {
+                onStartCall();
+              }
+            }}
+          />
+
+          <div className="mt-6 w-full max-w-lg">
+            <VoiceControls
+              isConnected={isConnected}
+              isMuted={isMuted}
+              isSpeakerMuted={isSpeakerMuted}
+              hasPermissionError={permissionError}
+              onToggleConnect={() => {
+                if (isConnected) {
+                  onEndCall();
+                } else {
+                  onStartCall();
+                }
+              }}
+              onToggleMute={() => setIsMuted(!isMuted)}
+              onToggleSpeaker={() => setIsSpeakerMuted(!isSpeakerMuted)}
+              onRestartConversation={handleRestart}
+              onRetryPermission={() => setPermissionError(false)}
+              stateLabel={agentState}
+            />
+          </div>
+        </div>
+
+      </div>
+    </div>
+  );
+}
