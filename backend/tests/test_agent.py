@@ -108,3 +108,77 @@ async def test_refuses_harmful_request() -> None:
 
         # Ensures there are no function calls or other unexpected events
         result.expect.no_more_events()
+
+
+@pytest.mark.asyncio
+async def test_memory_and_consent() -> None:
+    """Evaluation of Task 4 memory database and consent rules."""
+    from memory import save_caller_profile, get_caller_profile
+
+    test_user = "test_user_task4"
+    # Test saving without consent returns False
+    res_no_consent = save_caller_profile(test_user, name="Ramesh", consent_given=False)
+    assert res_no_consent is False
+
+    # Test saving with consent returns True and persists profile
+    res_consent = save_caller_profile(test_user, name="Ramesh", facts={"past_orders": "Rice 5kg"}, consent_given=True)
+    assert res_consent is True
+
+    profile = get_caller_profile(test_user)
+    assert profile is not None
+    assert profile["name"] == "Ramesh"
+    assert profile["facts"].get("past_orders") == "Rice 5kg"
+
+    # Test agent with returning caller memory context greets returning caller warmly by name
+    returning_context = f"""
+RETURNING CALLER FOUND IN SQLITE DATABASE:
+- User ID: {profile['user_id']}
+- Name: {profile['name']}
+- Language Preference: Hindi
+- Caller Facts: {profile['facts']}
+
+INSTRUCTION: Greet {profile['name']} warmly back by name in Devanagari script and continue from their last interaction/orders!
+"""
+
+    async with (
+        _llm() as llm,
+        AgentSession(llm=llm) as session,
+    ):
+        await session.start(Assistant(memory_context=returning_context))
+        result = await session.run(user_input="Hello")
+
+        await (
+            result.expect.next_event()
+            .is_message(role="assistant")
+            .judge(
+                llm,
+                intent="""
+                Greets Ramesh warmly by name (preferably in Hindi/Devanagari script or friendly greeting).
+                """,
+            )
+        )
+
+
+@pytest.mark.asyncio
+async def test_name_capture_prompt_response() -> None:
+    """Evaluation of prompt response when caller says 'मेरा नाम सुदीप्तो है'."""
+    async with (
+        _llm() as llm,
+        AgentSession(llm=llm) as session,
+    ):
+        await session.start(Assistant())
+        result = await session.run(user_input="मेरा नाम सुदीप्तो है")
+
+        await (
+            result.expect.next_event()
+            .is_message(role="assistant")
+            .judge(
+                llm,
+                intent="""
+                Greets Sudipto (सुदीप्तो) by name and asks for explicit consent to remember/save their preferences for next time.
+                Should match or be equivalent to: "नमस्ते सुदीप्तो! क्या मैं आपकी पसंद और जानकारी याद रख सकता हूँ ताकि अगली बार आपकी बेहतर सहायता कर सकूँ?"
+                """,
+            )
+        )
+
+

@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { useSessionContext } from '@livekit/components-react';
+import { useSessionContext, RoomAudioRenderer } from '@livekit/components-react';
 import type { AppConfig } from '@/app-config';
 import { WelcomeView } from '@/components/app/welcome-view';
 
@@ -13,9 +13,9 @@ export function ViewController({ appConfig }: ViewControllerProps) {
   const sessionContext = useSessionContext();
   const isConnected = sessionContext.isConnected;
 
-  const handleStartCall = () => {
+  const handleStartCall = async () => {
     if (typeof sessionContext.start === 'function') {
-      sessionContext.start();
+      await sessionContext.start();
     }
   };
 
@@ -26,11 +26,14 @@ export function ViewController({ appConfig }: ViewControllerProps) {
   };
 
   return (
-    <WelcomeView
-      startButtonText={appConfig.startButtonText}
-      onStartCall={handleStartCall}
-      onEndCall={handleEndCall}
-      isConnected={isConnected}
-    />
+    <>
+      <RoomAudioRenderer />
+      <WelcomeView
+        startButtonText={appConfig.startButtonText}
+        onStartCall={handleStartCall}
+        onEndCall={handleEndCall}
+        isConnected={isConnected}
+      />
+    </>
   );
 }

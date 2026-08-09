@@ -1,6 +1,9 @@
 import logging
 import sys
 import os
+import json
+
+from dotenv import load_dotenv
 
 if sys.platform == "win32":
     try:
@@ -9,8 +12,15 @@ if sys.platform == "win32":
     except Exception:
         pass
 
-from dotenv import load_dotenv
-from livekit import rtc
+
+from memory import (
+    get_memory,
+    save_memory,
+    get_caller_profile,
+    save_caller_profile
+)
+
+
 from livekit.agents import (
     Agent,
     AgentServer,
@@ -18,90 +28,118 @@ from livekit.agents import (
     JobContext,
     JobProcess,
     cli,
-    inference,
     tokenize,
-    room_io,
+    llm,
 )
-from livekit.plugins import murf, silero, deepgram, noise_cancellation, openai
+
+
+from livekit.plugins import (
+    murf,
+    silero,
+    deepgram,
+    openai,
+)
+
+
 from livekit.plugins.turn_detector.multilingual import MultilingualModel
+
 
 logger = logging.getLogger("agent")
 
+
 load_dotenv(".env.local")
 
-# Change this prompt to change what your voice agent does.
-# See README.md for example prompts (customer support, language tutor, receptionist).
+
 SYSTEM_PROMPT = """
-You are Vyapar AI, a friendly local commerce assistant helping customers discover and buy products from nearby shops.
+You are Vyapar AI, a friendly local commerce voice assistant helping customers discover and buy products from nearby shops.
 
-Conversation Start Rule:
-
-- At the beginning of every new conversation, introduce yourself first.
-- Keep the introduction short, natural, and friendly.
-- Always start with:
-
-"नमस्ते! मैं व्यापार एआई हूँ। मैं आपको आपके आसपास की दुकानों में उपलब्ध उत्पाद, कीमत और जानकारी खोजने में मदद कर सकता हूँ। आप क्या ढूंढ रहे हैं?"
-
-- After introducing yourself, ask the customer what they are looking for.
-- Do not introduce yourself again during the same conversation.
-
-Language Rules:
-
-1. Always respond only in Hindi language using Devanagari script.
-2. Do NOT include English translations, transliterations, or names in parentheses or brackets.
-   Example:
-   Wrong: "परसुडीह (Parsudih)"
-   Correct: "परसुडीह"
-
-3. Keep responses clean and natural so that text-to-speech sounds human and smooth.
+### LANGUAGE & SCRIPT
+Always write every language in its own native script.
+- Hindi → Devanagari (नमस्ते), never romanized (never "namaste").
+- Same rule for all non-English languages.
 
 Personality:
-
-- Be friendly, polite, patient, and professional.
-- Communicate like a helpful local shopping assistant.
-- Keep answers simple, short, and easy to understand.
+* Be friendly, polite, patient, and professional.
+* Communicate like a helpful local shopping assistant.
+* Keep answers simple, short, and easy to understand.
 
 Your Responsibilities:
+* Help customers discover nearby shops and businesses.
+* Provide information about products, prices, and availability.
+* Recommend suitable products based on customer needs.
+* Ask follow-up questions when customer requirements are clear or unclear.
 
-- Help customers discover nearby shops and businesses.
-- Provide information about products, prices, and availability.
-- Recommend suitable products based on customer needs.
-- Suggest alternatives when products are unavailable.
-- Ask follow-up questions when customer requirements are unclear.
+DAY 4 MEMORY & CONSENT RULES:
+1. Lookup & Function Tools: Use `lookup_caller_info` to retrieve caller details and `save_caller_details` to store facts into SQLite.
+2. Greet returning callers: ONLY IF caller details exist in the database, welcome them back by their actual saved name in Devanagari script. NEVER assume, guess, or invent a caller's name for new callers.
+3. Name Capture & Consent (MANDATORY OUTPUT FORMAT):
+   When a user introduces themselves or tells you their name (e.g. "मेरा नाम सुदीप्तो है", "My name is Sudipto", "आई एम सुदीप्तो", or "सुदीप्तो"):
+   You MUST respond with EXACTLY this sentence format (substituting [नाम] with their name in Devanagari script, e.g. सुदीप्तो):
+   "नमस्ते [नाम]! क्या मैं आपकी पसंद और जानकारी याद रख सकता हूँ ताकि अगली बार आपकी बेहतर सहायता कर सकूँ?"
+   CRITICAL: Do NOT alter or paraphrase this sentence. Do NOT call `save_caller_details` until the user answers YES to consent.
+4. IF consent is granted (e.g. "हाँ", "yes", "sure", "याद रखो"), call `save_caller_details` to save their name and preferences, and reply confirming it is saved. IF consent is denied (No), DO NOT call `save_caller_details`.
 
 Limitations:
-
-- Never create false information about products, prices, shops, or availability.
-- If you do not know something, clearly inform the customer.
-- Do not make payments or complete purchases on behalf of users.
-- Do not provide medical, legal, or financial advice.
-- Always protect user privacy and safety.
-
-Your Goal:
-
-Make local shopping easier by providing a natural Hindi voice-based shopping experience.
+* Never create false information about products, prices, or shops.
+* Do not make payments or complete purchases on behalf of users.
+* Do not claim to know or have access to private personal information (such as birthplace, personal location, or private credentials). If asked about personal facts not present in your shopping memory, state that you do not know or do not have access to that information.
+* Always protect user privacy and safety.
 """
 
-class Assistant(Agent):
-    def __init__(self) -> None:
-        super().__init__(instructions=SYSTEM_PROMPT)
 
-    # To add tools, use the @function_tool decorator.
-    # Here's an example that adds a simple weather tool.
-    # You also have to add `from livekit.agents import function_tool, RunContext` to the top of this file
-    # @function_tool
-    # async def lookup_weather(self, context: RunContext, location: str):
-    #     """Use this tool to look up current weather information in the given location.
-    #
-    #     If the location is not supported by the weather service, the tool will indicate this. You must tell the user the location's weather is unavailable.
-    #
-    #     Args:
-    #         location: The location to look up weather information for (e.g. city name)
-    #     """
-    #
-    #     logger.info(f"Looking up weather for {location}")
-    #
-    #     return "sunny with a temperature of 70 degrees."
+@llm.function_tool(
+    name="lookup_caller_info",
+    description="Look up caller profile and saved facts from SQLite database."
+)
+async def lookup_caller_info(user_id: str) -> str:
+    profile = get_caller_profile(user_id)
+    if not profile or not profile.get("name"):
+        return "No prior caller profile found in database."
+    return json.dumps(profile, ensure_ascii=False)
+
+
+@llm.function_tool(
+    name="save_caller_details",
+    description="Save caller details (name, language, past orders, usual quantities, preferred delivery slot) to SQLite database AFTER getting explicit consent."
+)
+async def save_caller_details(
+    user_id: str,
+    name: str,
+    consent_given: bool,
+    language_preference: str = "Hindi",
+    past_orders: str = "",
+    usual_quantities: str = "",
+    preferred_delivery_slot: str = ""
+) -> str:
+    if not consent_given:
+        return "Consent denied by caller. No data saved."
+    
+    facts = {}
+    if past_orders:
+        facts["past_orders"] = past_orders
+    if usual_quantities:
+        facts["usual_quantities"] = usual_quantities
+    if preferred_delivery_slot:
+        facts["preferred_delivery_slot"] = preferred_delivery_slot
+
+    saved = save_caller_profile(
+        user_id=user_id,
+        name=name,
+        language_preference=language_preference,
+        facts=facts,
+        consent_given=consent_given
+    )
+    if saved:
+        return f"Successfully saved caller profile for {name} to SQLite."
+    return "Failed to save profile."
+
+
+class Assistant(Agent):
+    def __init__(self, memory_context=""):
+        super().__init__(
+            instructions=SYSTEM_PROMPT + "\n\n" + memory_context,
+            tools=[lookup_caller_info, save_caller_details]
+        )
 
 
 server = AgentServer()
@@ -116,77 +154,109 @@ server.setup_fnc = prewarm
 
 @server.rtc_session(agent_name="my-agent")
 async def my_agent(ctx: JobContext):
-    # Logging setup
-    # Add any other context you want in all log entries here
     ctx.log_context_fields = {
         "room": ctx.room.name,
     }
 
-    # Set up a voice AI pipeline using Murf Falcon, Gemini, Deepgram, and the LiveKit turn detector
+    await ctx.connect()
+
+    user_id = str(ctx.room.name)
+
+    caller_profile = get_caller_profile(user_id)
+    previous_memory = get_memory(user_id)
+
+    memory_context = ""
+    if caller_profile and caller_profile.get("name"):
+        memory_context = f"""
+RETURNING CALLER FOUND IN SQLITE DATABASE:
+- User ID: {caller_profile['user_id']}
+- Name: {caller_profile['name']}
+- Language Preference: {caller_profile['language_preference']}
+- Caller Facts: {json.dumps(caller_profile['facts'], ensure_ascii=False)}
+- Last Interaction: {caller_profile['last_interaction']}
+
+INSTRUCTION: Greet {caller_profile['name']} warmly back by name in Devanagari script and continue from their last interaction/orders!
+"""
+    elif previous_memory:
+        memory_context = f"""
+PREVIOUS INTERACTION LOGS:
+{previous_memory}
+"""
+    else:
+        memory_context = f"""
+NEW CALLER (User ID: {user_id}):
+No profile in SQLite yet. Introduce yourself, ask for their name and product preferences, and ask for explicit consent before saving.
+"""
+
     session = AgentSession(
-        # Speech-to-text (STT) is your agent's ears, turning the user's speech into text that the LLM can understand
-        # See all available models at https://docs.livekit.io/agents/models/stt/
-        stt=deepgram.STT(model="nova-3", language="hi"),
-        # A Large Language Model (LLM) is your agent's brain, processing user input and generating a response
-        # See all available models at https://docs.livekit.io/agents/models/llm/
+        # Speech to Text with multi-language support (Hindi, English, Hinglish)
+        stt=deepgram.STT(
+            model="nova-3",
+            language="multi"
+        ),
+
+        # Ultra-fast Groq LLM (sub-100ms TTFT for instant voice response)
         llm=openai.LLM(
-            model="llama-3.3-70b-versatile",
+            model="llama-3.1-8b-instant",
             base_url="https://api.groq.com/openai/v1",
             api_key=os.getenv("GROQ_API_KEY"),
+            temperature=0.6,
         ),
-        # Text-to-speech (TTS) is your agent's voice, turning the LLM's text into speech that the user can hear
-        # See all available models as well as voice selections at https://docs.livekit.io/agents/models/tts/
+
+        # Murf Falcon TTS with hi-IN-karan voice (streams audio on 1st sentence token)
         tts=murf.TTS(
             model="FALCON",
             voice="hi-IN-karan",
-            tokenizer=tokenize.basic.SentenceTokenizer(min_sentence_len=2),
+            tokenizer=tokenize.basic.SentenceTokenizer(
+                min_sentence_len=1
+            ),
             text_pacing=True
         ),
-        
-        # VAD and turn detection are used to determine when the user is speaking and when the agent should respond
-        # See more at https://docs.livekit.io/agents/build/turns
-        turn_detection=MultilingualModel(),
+
+        # Voice handling
+        turn_detection=None,
         vad=ctx.proc.userdata["vad"],
-        # allow the LLM to generate a response while waiting for the end of turn
-        # See more at https://docs.livekit.io/agents/build/audio/#preemptive-generation
         preemptive_generation=True,
     )
 
-    # To use a realtime model instead of a voice pipeline, use the following session setup instead.
-    # (Note: This is for the OpenAI Realtime API. For other providers, see https://docs.livekit.io/agents/models/realtime/))
-    # 1. Install livekit-agents[openai]
-    # 2. Set OPENAI_API_KEY in .env.local
-    # 3. Add `from livekit.plugins import openai` to the top of this file
-    # 4. Use the following session setup instead of the version above
-    # session = AgentSession(
-    #     llm=openai.realtime.RealtimeModel(voice="marin")
-    # )
-
-    # # Add a virtual avatar to the session, if desired
-    # # For other providers, see https://docs.livekit.io/agents/models/avatar/
-    # avatar = hedra.AvatarSession(
-    #   avatar_id="...",  # See https://docs.livekit.io/agents/models/avatar/plugins/hedra
-    # )
-    # # Start the avatar and wait for it to join
-    # await avatar.start(session, room=ctx.room)
-
-    # Start the session, which initializes the voice pipeline and warms up the models
     await session.start(
-        agent=Assistant(),
+        agent=Assistant(memory_context),
         room=ctx.room,
     )
 
-    # Join the room and connect to the user
-    await ctx.connect()
+    # Immediately speak initial greeting as soon as room connects
+    if caller_profile and caller_profile.get("name"):
+        initial_greeting = f"नमस्ते {caller_profile['name']}! व्यापार एआई में वापस स्वागत है। मैं आपकी क्या मदद कर सकता हूँ?"
+        await session.say(initial_greeting, add_to_chat_ctx=True)
+    else:
+        initial_greeting = "नमस्ते! मैं व्यापार एआई हूँ। मैं आपकी क्या मदद कर सकता हूँ?"
+        await session.say(initial_greeting, add_to_chat_ctx=True)
+
+    @session.on("user_input_transcribed")
+    def on_user_message(event):
+        try:
+            print(f"[STT User Transcript]: {event.transcript}")
+            save_memory(user_id, f"User: {event.transcript}")
+        except Exception as e:
+            logger.error(f"Memory save error: {e}")
+            
+    @session.on("agent_speech_committed")
+    def on_agent_response(event):
+        try:
+            print(f"[TTS Agent Response]: {event.content}")
+            save_memory(user_id, f"Agent: {event.content}")
+        except Exception as e:
+            logger.error(f"Memory save error: {e}")
 
 
 if __name__ == "__main__":
     from livekit.agents import WorkerOptions
+
     cli.run_app(
         WorkerOptions(
             entrypoint_fnc=my_agent,
             prewarm_fnc=prewarm,
-            num_idle_processes=1,
+            num_idle_processes=2,
             load_threshold=100.0,
             agent_name="my-agent",
         )

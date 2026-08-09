@@ -26,12 +26,14 @@ interface AppProps {
   appConfig: AppConfig;
 }
 
+const defaultTokenSource = TokenSource.endpoint('/api/token');
+
 export function App({ appConfig }: AppProps) {
   const tokenSource = useMemo(() => {
     return typeof process.env.NEXT_PUBLIC_CONN_DETAILS_ENDPOINT === 'string'
       ? getSandboxTokenSource(appConfig)
-      : TokenSource.endpoint('/api/token');
-  }, [appConfig]);
+      : defaultTokenSource;
+  }, [appConfig.sandboxId]);
 
   const session = useSession(
     tokenSource,

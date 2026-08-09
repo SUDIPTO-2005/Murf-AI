@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { cookies } from 'next/headers';
 import { AccessToken, type AccessTokenOptions, type VideoGrant } from 'livekit-server-sdk';
 import { RoomConfiguration } from '@livekit/protocol';
 
@@ -9,25 +10,33 @@ type ConnectionDetails = {
   participantToken: string;
 };
 
-// NOTE: you are expected to define the following environment variables in `.env.local`:
-const API_KEY = process.env.LIVEKIT_API_KEY;
-const API_SECRET = process.env.LIVEKIT_API_SECRET;
-const LIVEKIT_URL = process.env.LIVEKIT_URL;
-const AGENT_NAME = process.env.AGENT_NAME;
-
 // don't cache the results
 export const revalidate = 0;
 
 export async function POST(req: Request) {
   try {
-    if (LIVEKIT_URL === undefined) {
+    const API_KEY = process.env.LIVEKIT_API_KEY;
+    const API_SECRET = process.env.LIVEKIT_API_SECRET;
+    const LIVEKIT_URL = process.env.LIVEKIT_URL;
+    const AGENT_NAME = process.env.AGENT_NAME;
+
+    if (!LIVEKIT_URL) {
       throw new Error('LIVEKIT_URL is not defined');
     }
-    if (API_KEY === undefined) {
+    if (!API_KEY) {
       throw new Error('LIVEKIT_API_KEY is not defined');
     }
-    if (API_SECRET === undefined) {
+    if (!API_SECRET) {
       throw new Error('LIVEKIT_API_SECRET is not defined');
+    }
+
+    // Read or create persistent user ID from browser cookies
+    const cookieStore = await cookies();
+    let persistentId = cookieStore.get('vyapar_user_id')?.value;
+    let isNewCookie = false;
+    if (!persistentId) {
+      persistentId = `user_${Math.floor(100000 + Math.random() * 900000)}`;
+      isNewCookie = true;
     }
 
     // Parse room config from request body (if provided).
@@ -44,10 +53,10 @@ export async function POST(req: Request) {
       );
     }
       
-    // Generate participant token
+    // Generate participant token using persistent user identity
     const participantName = 'user';
-    const participantIdentity = `voice_assistant_user_${Math.floor(Math.random() * 10_000)}`;
-    const roomName = `voice_assistant_room_${Math.floor(Math.random() * 10_000)}`;
+    const participantIdentity = persistentId;
+    const roomName = `room_${persistentId}`;
 
     const participantToken = await createParticipantToken(
       { 
@@ -56,7 +65,9 @@ export async function POST(req: Request) {
         metadata: body?.voice || 'hi-IN-karan'
       },
       roomName,
-      roomConfig
+      roomConfig,
+      API_KEY,
+      API_SECRET
     );
 
     // Return connection details
@@ -69,21 +80,29 @@ export async function POST(req: Request) {
     const headers = new Headers({
       'Cache-Control': 'no-store',
     });
-    return NextResponse.json(data, { headers });
+
+    const response = NextResponse.json(data, { headers });
+    if (isNewCookie) {
+      response.cookies.set('vyapar_user_id', persistentId, { maxAge: 60 * 60 * 24 * 30, path: '/' });
+    }
+    return response;
   } catch (error) {
     if (error instanceof Error) {
-      console.error(error);
-      return new NextResponse(error.message, { status: 500 });
+      console.error('Token generation error:', error);
+      return NextResponse.json({ error: error.message }, { status: 500 });
     }
+    return NextResponse.json({ error: 'Unknown server error' }, { status: 500 });
   }
 }
 
 function createParticipantToken(
   userInfo: AccessTokenOptions,
   roomName: string,
-  roomConfig?: RoomConfiguration
+  roomConfig?: RoomConfiguration,
+  apiKey?: string,
+  apiSecret?: string
 ): Promise<string> {
-  const at = new AccessToken(API_KEY, API_SECRET, {
+  const at = new AccessToken(apiKey, apiSecret, {
     ...userInfo,
     ttl: '15m',
   });
