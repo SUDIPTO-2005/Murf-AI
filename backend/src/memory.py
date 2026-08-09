@@ -53,7 +53,7 @@ def get_caller_profile(user_id: str = None, name: str = None):
         cursor.execute("""
             SELECT user_id, name, language_preference, facts, consent_given, last_interaction
             FROM caller_profiles
-            WHERE user_id = ?
+            WHERE user_id = ? AND consent_given = 1 AND name IS NOT NULL AND name != ''
         """, (user_id,))
         row = cursor.fetchone()
 
@@ -61,7 +61,7 @@ def get_caller_profile(user_id: str = None, name: str = None):
         cursor.execute("""
             SELECT user_id, name, language_preference, facts, consent_given, last_interaction
             FROM caller_profiles
-            WHERE LOWER(name) = LOWER(?)
+            WHERE LOWER(name) = LOWER(?) AND consent_given = 1
         """, (name,))
         row = cursor.fetchone()
 

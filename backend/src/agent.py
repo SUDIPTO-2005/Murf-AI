@@ -154,99 +154,89 @@ server.setup_fnc = prewarm
 
 @server.rtc_session(agent_name="my-agent")
 async def my_agent(ctx: JobContext):
-    ctx.log_context_fields = {
-        "room": ctx.room.name,
-    }
+    try:
+        logger.info(f"Connecting to room: {ctx.room.name}")
+        await ctx.connect()
 
-    await ctx.connect()
+        user_id = ctx.room.name.replace("room_", "") if ctx.room.name.startswith("room_") else ctx.room.name
+        caller_profile = get_caller_profile(user_id=user_id)
+        previous_memory = get_memory(user_id)
 
-    user_id = str(ctx.room.name)
-
-    caller_profile = get_caller_profile(user_id)
-    previous_memory = get_memory(user_id)
-
-    memory_context = ""
-    if caller_profile and caller_profile.get("name"):
-        memory_context = f"""
+        memory_context = ""
+        if caller_profile and caller_profile.get("name"):
+            memory_context = f"""
 RETURNING CALLER FOUND IN SQLITE DATABASE:
 - User ID: {caller_profile['user_id']}
 - Name: {caller_profile['name']}
-- Language Preference: {caller_profile['language_preference']}
+- Language Preference: {caller_profile.get('language_preference', 'Hindi')}
 - Caller Facts: {json.dumps(caller_profile['facts'], ensure_ascii=False)}
-- Last Interaction: {caller_profile['last_interaction']}
 
-INSTRUCTION: Greet {caller_profile['name']} warmly back by name in Devanagari script and continue from their last interaction/orders!
+INSTRUCTION: Greet {caller_profile['name']} warmly back by name in Devanagari script (e.g. "नमस्ते {caller_profile['name']}! व्यापार एआई में वापस स्वागत है। मैं आपकी क्या मदद कर सकता हूँ?")!
 """
-    elif previous_memory:
-        memory_context = f"""
+        elif previous_memory:
+            memory_context = f"""
 PREVIOUS INTERACTION LOGS:
 {previous_memory}
 """
-    else:
-        memory_context = f"""
+        else:
+            memory_context = f"""
 NEW CALLER (User ID: {user_id}):
 No profile in SQLite yet. Introduce yourself, ask for their name and product preferences, and ask for explicit consent before saving.
 """
 
-    session = AgentSession(
-        # Speech to Text with multi-language support (Hindi, English, Hinglish)
-        stt=deepgram.STT(
-            model="nova-3",
-            language="multi"
-        ),
-
-        # Ultra-fast Groq LLM (sub-100ms TTFT for instant voice response)
-        llm=openai.LLM(
-            model="llama-3.1-8b-instant",
-            base_url="https://api.groq.com/openai/v1",
-            api_key=os.getenv("GROQ_API_KEY"),
-            temperature=0.6,
-        ),
-
-        # Murf Falcon TTS with hi-IN-karan voice (streams audio on 1st sentence token)
-        tts=murf.TTS(
-            model="FALCON",
-            voice="hi-IN-karan",
-            tokenizer=tokenize.basic.SentenceTokenizer(
-                min_sentence_len=1
+        session = AgentSession(
+            stt=deepgram.STT(
+                model="nova-3",
+                language="multi"
             ),
-            text_pacing=True
-        ),
+            llm=openai.LLM(
+                model="llama-3.1-8b-instant",
+                base_url="https://api.groq.com/openai/v1",
+                api_key=os.getenv("GROQ_API_KEY"),
+                temperature=0.6,
+            ),
+            tts=murf.TTS(
+                model="FALCON",
+                voice="hi-IN-karan",
+                tokenizer=tokenize.basic.SentenceTokenizer(
+                    min_sentence_len=1
+                ),
+                text_pacing=True
+            ),
+            turn_detection=None,
+            vad=ctx.proc.userdata["vad"],
+            preemptive_generation=True,
+        )
 
-        # Voice handling
-        turn_detection=None,
-        vad=ctx.proc.userdata["vad"],
-        preemptive_generation=True,
-    )
+        await session.start(
+            agent=Assistant(memory_context),
+            room=ctx.room,
+        )
 
-    await session.start(
-        agent=Assistant(memory_context),
-        room=ctx.room,
-    )
+        if caller_profile and caller_profile.get("name"):
+            initial_greeting = f"नमस्ते {caller_profile['name']}! व्यापार एआई में वापस स्वागत है। मैं आपकी क्या मदद कर सकता हूँ?"
+            await session.say(initial_greeting, add_to_chat_ctx=True)
+        else:
+            initial_greeting = "नमस्ते! मैं व्यापार एआई हूँ। मैं आपकी क्या मदद कर सकता हूँ?"
+            await session.say(initial_greeting, add_to_chat_ctx=True)
 
-    # Immediately speak initial greeting as soon as room connects
-    if caller_profile and caller_profile.get("name"):
-        initial_greeting = f"नमस्ते {caller_profile['name']}! व्यापार एआई में वापस स्वागत है। मैं आपकी क्या मदद कर सकता हूँ?"
-        await session.say(initial_greeting, add_to_chat_ctx=True)
-    else:
-        initial_greeting = "नमस्ते! मैं व्यापार एआई हूँ। मैं आपकी क्या मदद कर सकता हूँ?"
-        await session.say(initial_greeting, add_to_chat_ctx=True)
-
-    @session.on("user_input_transcribed")
-    def on_user_message(event):
-        try:
-            print(f"[STT User Transcript]: {event.transcript}")
-            save_memory(user_id, f"User: {event.transcript}")
-        except Exception as e:
-            logger.error(f"Memory save error: {e}")
-            
-    @session.on("agent_speech_committed")
-    def on_agent_response(event):
-        try:
-            print(f"[TTS Agent Response]: {event.content}")
-            save_memory(user_id, f"Agent: {event.content}")
-        except Exception as e:
-            logger.error(f"Memory save error: {e}")
+        @session.on("user_input_transcribed")
+        def on_user_message(event):
+            try:
+                print(f"[STT User Transcript]: {event.transcript}")
+                save_memory(user_id, f"User: {event.transcript}")
+            except Exception as e:
+                logger.error(f"Memory save error: {e}")
+                
+        @session.on("agent_speech_committed")
+        def on_agent_response(event):
+            try:
+                print(f"[TTS Agent Response]: {event.content}")
+                save_memory(user_id, f"Agent: {event.content}")
+            except Exception as e:
+                logger.error(f"Memory save error: {e}")
+    except BaseException as e:
+        logger.warning(f"Agent session finished with status: {e}")
 
 
 if __name__ == "__main__":
