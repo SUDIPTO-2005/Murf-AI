@@ -20,46 +20,30 @@ function toastAlert(toast: ToastProps) {
         {description && <AlertDescription>{description}</AlertDescription>}
       </Alert>
     ),
-    { duration: 10_000 }
+    { duration: 6_000 }
   );
 }
 
 export function useAgentErrors() {
   const agent = useAgent();
-  const { isConnected, end } = useSessionContext();
+  const { isConnected } = useSessionContext();
 
   useEffect(() => {
     if (isConnected && agent.state === 'failed') {
-      const reasons = agent.failureReasons;
+      const reasons = agent.failureReasons ?? [];
+      console.warn('[Agent] state=failed reasons:', reasons);
 
+      // Show informative toast but do NOT call end() — the agent may auto-recover
+      // after the backend worker restarts. Calling end() disconnects the LiveKit
+      // room permanently and requires a full page reload.
       toastAlert({
-        title: 'Session ended',
+        title: 'Agent restarting…',
         description: (
-          <>
-            {reasons.length > 1 && (
-              <ul className="list-inside list-disc">
-                {reasons.map((reason) => (
-                  <li key={reason}>{reason}</li>
-                ))}
-              </ul>
-            )}
-            {reasons.length === 1 && <p className="w-full">{reasons[0]}</p>}
-            <p className="w-full">
-              <a
-                target="_blank"
-                rel="noopener noreferrer"
-                href="https://docs.livekit.io/agents/start/voice-ai/"
-                className="whitespace-nowrap underline"
-              >
-                See quickstart guide
-              </a>
-              .
-            </p>
-          </>
+          <p className="w-full text-xs">
+            The AI agent encountered an issue and is reconnecting. Please wait a moment then try speaking again.
+          </p>
         ),
       });
-
-      end();
     }
-  }, [agent, isConnected, end]);
+  }, [agent.state, isConnected]);
 }

@@ -28,7 +28,7 @@ export const WelcomeView = ({
   const [viewMode, setViewMode] = useState<'landing' | 'dashboard'>('landing');
 
   return (
-    <div ref={ref} className="min-h-screen w-full bg-background text-foreground flex flex-col selection:bg-violet-500/20 selection:text-violet-600">
+    <div ref={ref} suppressHydrationWarning className="min-h-screen w-full bg-background text-foreground flex flex-col selection:bg-violet-500/20 selection:text-violet-600">
       
       {/* Sticky SaaS Navbar */}
       <Navbar
@@ -110,7 +110,7 @@ export const WelcomeView = ({
                 <div className="flex items-center gap-4 text-xs font-semibold text-muted-foreground">
                   <a href="#features" className="hover:text-foreground">Features</a>
                   <a href="#how-it-works" className="hover:text-foreground">Workflow</a>
-                  <button onClick={() => setViewMode('dashboard')} className="text-violet-600 dark:text-violet-400 hover:underline">
+                  <button suppressHydrationWarning onClick={() => setViewMode('dashboard')} className="text-violet-600 dark:text-violet-400 hover:underline">
                     Merchant SaaS
                   </button>
                 </div>

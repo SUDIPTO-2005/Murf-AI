@@ -182,3 +182,35 @@ async def test_name_capture_prompt_response() -> None:
         )
 
 
+def test_day5_inventory_and_tools() -> None:
+    """Evaluation of Day 5 inventory lookup and order total computation tools."""
+    from memory import query_inventory, calculate_cart_total
+
+    # Test inventory lookup for existing item
+    atta_res = query_inventory("आटा")
+    assert atta_res["status"] == "success"
+    assert atta_res["count"] >= 1
+    assert "data_as_of" in atta_res
+    assert atta_res["products"][0]["price_per_unit"] == 45.0
+    assert atta_res["products"][0]["in_stock"] is True
+
+    # Test inventory lookup for out-of-stock item
+    milk_res = query_inventory("दूध")
+    assert milk_res["status"] == "success"
+    assert milk_res["products"][0]["in_stock"] is False
+    assert milk_res["products"][0]["stock_quantity"] == 0
+
+    # Test inventory lookup for non-existent item
+    missing_res = query_inventory("मैगी")
+    assert missing_res["status"] == "not_found"
+    assert "data_as_of" in missing_res
+
+    # Test order total calculation
+    cart_res = calculate_cart_total([{"name": "आटा", "quantity": 2}])
+    assert cart_res["status"] == "success"
+    assert cart_res["subtotal"] == 90.0
+    assert cart_res["grand_total"] == 110.0  # 90 + 20 delivery
+    assert "computed_at" in cart_res
+
+
+

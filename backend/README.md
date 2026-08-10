@@ -8,6 +8,15 @@ The Python backend for the Voice Agent Starter. It runs a real-time voice AI pip
 User speaks → [Deepgram STT] → text → [Gemini LLM] → response → [Murf Falcon TTS] → audio → User hears
 ```
 
+## Day 5 — Function Calling & Real Domain Tools
+
+The backend registers LLM function tools (`@llm.function_tool`) in `src/agent.py`:
+- `lookup_product_inventory(item_name: str)`: Searches SQLite `inventory` table for prices, stock quantities, store names, and data timestamps (`data_as_of`).
+- `compute_order_total(items_json_string: str)`: Computes subtotal, delivery fee, and grand total.
+- **Data Source**: Hand-built local SQLite dataset in `vyapar_memory.db` (`inventory` table).
+- **Out-Loud Failure Path**: Missing or out-of-stock items return explicit Devanagari status messages for natural voice delivery.
+- **Freshness**: All lookup tools return human-readable timestamps (`data_as_of`).
+
 LiveKit handles the real-time audio transport. The agent connects to LiveKit as a participant, listens for user speech, and responds with synthesized audio.
 
 ## Setup

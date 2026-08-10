@@ -54,6 +54,7 @@ export function VoiceOrb({ state, audioLevel = 0, onClick, className }: VoiceOrb
 
       {/* Main Interactive Voice Orb Sphere */}
       <button
+        suppressHydrationWarning
         type="button"
         onClick={onClick}
         className={cn(

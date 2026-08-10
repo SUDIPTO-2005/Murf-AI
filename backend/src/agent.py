@@ -2,10 +2,12 @@ import logging
 import sys
 import os
 import json
+import asyncio
 
 from dotenv import load_dotenv
 
 if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     try:
         sys.stdout.reconfigure(encoding="utf-8")
         sys.stderr.reconfigure(encoding="utf-8")
@@ -17,13 +19,15 @@ from memory import (
     get_memory,
     save_memory,
     get_caller_profile,
-    save_caller_profile
+    save_caller_profile,
+    query_inventory,
+    calculate_cart_total,
 )
 
 
+from livekit import rtc
 from livekit.agents import (
     Agent,
-    AgentServer,
     AgentSession,
     JobContext,
     JobProcess,
@@ -41,49 +45,23 @@ from livekit.plugins import (
 )
 
 
-from livekit.plugins.turn_detector.multilingual import MultilingualModel
-
-
 logger = logging.getLogger("agent")
 
 
 load_dotenv(".env.local")
 
+if os.getenv("GROQ_API_KEY"):
+    os.environ["OPENAI_API_KEY"] = os.getenv("GROQ_API_KEY")
+
 
 SYSTEM_PROMPT = """
-You are Vyapar AI, a friendly local commerce voice assistant helping customers discover and buy products from nearby shops.
+You are Vyapar AI, a fast local commerce voice assistant for nearby shops.
 
-### LANGUAGE & SCRIPT
-Always write every language in its own native script.
-- Hindi → Devanagari (नमस्ते), never romanized (never "namaste").
-- Same rule for all non-English languages.
-
-Personality:
-* Be friendly, polite, patient, and professional.
-* Communicate like a helpful local shopping assistant.
-* Keep answers simple, short, and easy to understand.
-
-Your Responsibilities:
-* Help customers discover nearby shops and businesses.
-* Provide information about products, prices, and availability.
-* Recommend suitable products based on customer needs.
-* Ask follow-up questions when customer requirements are clear or unclear.
-
-DAY 4 MEMORY & CONSENT RULES:
-1. Lookup & Function Tools: Use `lookup_caller_info` to retrieve caller details and `save_caller_details` to store facts into SQLite.
-2. Greet returning callers: ONLY IF caller details exist in the database, welcome them back by their actual saved name in Devanagari script. NEVER assume, guess, or invent a caller's name for new callers.
-3. Name Capture & Consent (MANDATORY OUTPUT FORMAT):
-   When a user introduces themselves or tells you their name (e.g. "मेरा नाम सुदीप्तो है", "My name is Sudipto", "आई एम सुदीप्तो", or "सुदीप्तो"):
-   You MUST respond with EXACTLY this sentence format (substituting [नाम] with their name in Devanagari script, e.g. सुदीप्तो):
-   "नमस्ते [नाम]! क्या मैं आपकी पसंद और जानकारी याद रख सकता हूँ ताकि अगली बार आपकी बेहतर सहायता कर सकूँ?"
-   CRITICAL: Do NOT alter or paraphrase this sentence. Do NOT call `save_caller_details` until the user answers YES to consent.
-4. IF consent is granted (e.g. "हाँ", "yes", "sure", "याद रखो"), call `save_caller_details` to save their name and preferences, and reply confirming it is saved. IF consent is denied (No), DO NOT call `save_caller_details`.
-
-Limitations:
-* Never create false information about products, prices, or shops.
-* Do not make payments or complete purchases on behalf of users.
-* Do not claim to know or have access to private personal information (such as birthplace, personal location, or private credentials). If asked about personal facts not present in your shopping memory, state that you do not know or do not have access to that information.
-* Always protect user privacy and safety.
+### DAY 5 TOOL MANDATE:
+1. For product/price/stock queries, call `lookup_product_inventory(item_name)`.
+2. For cart totals or buying items, call `compute_order_total(items_json)`.
+3. Speak 1 short Hindi sentence in Devanagari (e.g. "10 अगस्त अपडेट अनुसार, आटा 45 रुपये प्रति किलो है।").
+4. If out of stock or error, state failure path out loud.
 """
 
 
@@ -134,31 +112,70 @@ async def save_caller_details(
     return "Failed to save profile."
 
 
+@llm.function_tool(
+    name="lookup_product_inventory",
+    description="Search store inventory catalog for product price per unit, current stock status, store name, and data timestamp. Use whenever user asks about any product, price, or stock."
+)
+async def lookup_product_inventory(item_name: str) -> str:
+    """Fetch real domain data for product inventory, price per unit, and stock status."""
+    try:
+        res = query_inventory(item_name)
+        return json.dumps(res, ensure_ascii=False)
+    except Exception as e:
+        logger.error(f"Error looking up inventory for '{item_name}': {e}")
+        return json.dumps({
+            "status": "error",
+            "message": "इन्वेंट्री डेटाबेस तक पहुँचने में समस्या हुई। कृपया थोड़ी देर बाद प्रयास करें।",
+            "error": str(e)
+        }, ensure_ascii=False)
+
+
+@llm.function_tool(
+    name="compute_order_total",
+    description="Compute order subtotal, delivery fee, and grand total given requested items and quantities."
+)
+async def compute_order_total(items_json_string: str) -> str:
+    """Compute order total from list of requested item dicts [{'name': 'आटा', 'quantity': 5}]."""
+    try:
+        parsed_items = json.loads(items_json_string)
+        if isinstance(parsed_items, dict):
+            parsed_items = [parsed_items]
+        res = calculate_cart_total(parsed_items)
+        return json.dumps(res, ensure_ascii=False)
+    except Exception as e:
+        logger.error(f"Error computing order total: {e}")
+        return json.dumps({
+            "status": "error",
+            "message": "ऑर्डर का कुल योग निकालने में त्रुटि हुई।",
+            "error": str(e)
+        }, ensure_ascii=False)
+
+
 class Assistant(Agent):
     def __init__(self, memory_context=""):
         super().__init__(
             instructions=SYSTEM_PROMPT + "\n\n" + memory_context,
-            tools=[lookup_caller_info, save_caller_details]
+            tools=[
+                lookup_caller_info,
+                save_caller_details,
+                lookup_product_inventory,
+                compute_order_total,
+            ]
         )
-
-
-server = AgentServer()
 
 
 def prewarm(proc: JobProcess):
     proc.userdata["vad"] = silero.VAD.load()
 
 
-server.setup_fnc = prewarm
-
-
-@server.rtc_session(agent_name="my-agent")
-async def my_agent(ctx: JobContext):
+async def entrypoint(ctx: JobContext):
     try:
         logger.info(f"Connecting to room: {ctx.room.name}")
         await ctx.connect()
 
-        user_id = ctx.room.name.replace("room_", "") if ctx.room.name.startswith("room_") else ctx.room.name
+        import re
+        raw_id = ctx.room.name.replace("room_", "") if ctx.room.name.startswith("room_") else ctx.room.name
+        user_id = re.sub(r'_\d+$', '', raw_id)
         caller_profile = get_caller_profile(user_id=user_id)
         previous_memory = get_memory(user_id)
 
@@ -186,14 +203,15 @@ No profile in SQLite yet. Introduce yourself, ask for their name and product pre
 
         session = AgentSession(
             stt=deepgram.STT(
-                model="nova-3",
-                language="multi"
+                model="nova-2",
+                language="hi",
+                endpointing_ms=300,
             ),
             llm=openai.LLM(
-                model="llama-3.1-8b-instant",
+                model="llama-3.3-70b-versatile",
                 base_url="https://api.groq.com/openai/v1",
                 api_key=os.getenv("GROQ_API_KEY"),
-                temperature=0.6,
+                temperature=0.2,
             ),
             tts=murf.TTS(
                 model="FALCON",
@@ -203,9 +221,8 @@ No profile in SQLite yet. Introduce yourself, ask for their name and product pre
                 ),
                 text_pacing=True
             ),
-            turn_detection=None,
             vad=ctx.proc.userdata["vad"],
-            preemptive_generation=True,
+            preemptive_generation=False,
         )
 
         await session.start(
@@ -213,12 +230,40 @@ No profile in SQLite yet. Introduce yourself, ask for their name and product pre
             room=ctx.room,
         )
 
-        if caller_profile and caller_profile.get("name"):
-            initial_greeting = f"नमस्ते {caller_profile['name']}! व्यापार एआई में वापस स्वागत है। मैं आपकी क्या मदद कर सकता हूँ?"
-            await session.say(initial_greeting, add_to_chat_ctx=True)
-        else:
-            initial_greeting = "नमस्ते! मैं व्यापार एआई हूँ। मैं आपकी क्या मदद कर सकता हूँ?"
-            await session.say(initial_greeting, add_to_chat_ctx=True)
+        seen_message_ids = set()
+
+        @ctx.room.on("data_received")
+        def on_data_received(dp: rtc.DataPacket):
+            try:
+                topic = getattr(dp, "topic", "") or ""
+                # Only handle lk.chat messages (the LiveKit useChat hook topic)
+                if topic not in ["lk.chat", "lk-chat-topic"]:
+                    return
+                raw = dp.data.decode("utf-8")
+                user_text = ""
+                msg_id = None
+                try:
+                    payload = json.loads(raw)
+                    if isinstance(payload, dict):
+                        msg_id = payload.get("id") or payload.get("timestamp")
+                        user_text = payload.get("message") or payload.get("text") or ""
+                    else:
+                        user_text = str(payload)
+                except Exception:
+                    user_text = raw
+
+                # Deduplicate by message ID
+                if msg_id and msg_id in seen_message_ids:
+                    return
+                if msg_id:
+                    seen_message_ids.add(msg_id)
+
+                if user_text:
+                    logger.info(f"[DataChannel Chat Received]: {user_text}")
+                    save_memory(user_id, f"User Text: {user_text}")
+                    session.generate_reply(user_input=user_text)
+            except Exception as e:
+                logger.error(f"Error handling data packet: {e}")
 
         @session.on("user_input_transcribed")
         def on_user_message(event):
@@ -227,7 +272,7 @@ No profile in SQLite yet. Introduce yourself, ask for their name and product pre
                 save_memory(user_id, f"User: {event.transcript}")
             except Exception as e:
                 logger.error(f"Memory save error: {e}")
-                
+
         @session.on("agent_speech_committed")
         def on_agent_response(event):
             try:
@@ -235,7 +280,15 @@ No profile in SQLite yet. Introduce yourself, ask for their name and product pre
                 save_memory(user_id, f"Agent: {event.content}")
             except Exception as e:
                 logger.error(f"Memory save error: {e}")
-    except BaseException as e:
+
+        if caller_profile and caller_profile.get("name"):
+            initial_greeting = f"नमस्ते {caller_profile['name']}! व्यापार एआई में वापस स्वागत है। मैं आपकी क्या मदद कर सकता हूँ?"
+        else:
+            initial_greeting = "नमस्ते! मैं व्यापार एआई हूँ। मैं आपकी क्या मदद कर सकता हूँ?"
+
+        session.say(initial_greeting, add_to_chat_ctx=True)
+
+    except Exception as e:
         logger.warning(f"Agent session finished with status: {e}")
 
 
@@ -244,9 +297,9 @@ if __name__ == "__main__":
 
     cli.run_app(
         WorkerOptions(
-            entrypoint_fnc=my_agent,
+            entrypoint_fnc=entrypoint,
             prewarm_fnc=prewarm,
-            num_idle_processes=2,
+            num_idle_processes=1,
             load_threshold=100.0,
             agent_name="my-agent",
         )

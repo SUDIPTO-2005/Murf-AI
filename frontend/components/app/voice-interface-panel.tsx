@@ -1,10 +1,13 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { useLocalParticipant, useVoiceAssistant, useTrackVolume } from '@livekit/components-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { useLocalParticipant, useVoiceAssistant, useTrackVolume, useChat } from '@livekit/components-react';
+import { Track } from 'livekit-client';
 import { VoiceOrb, AgentState } from '@/components/app/voice-orb';
 import { VoiceControls } from '@/components/app/voice-controls';
-import { Sparkles, Radio } from 'lucide-react';
+import { Sparkles, Radio, Send, MessageSquare } from 'lucide-react';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
 
 interface VoiceInterfacePanelProps {
   isConnected: boolean;
@@ -20,26 +23,89 @@ export function VoiceInterfacePanel({
   const { localParticipant } = useLocalParticipant();
   const { state: vaState, audioTrack: agentAudioTrack } = useVoiceAssistant();
   const agentVolume = useTrackVolume(agentAudioTrack);
-  const userVolume = useTrackVolume(localParticipant?.getTrackPublication('microphone')?.track);
+  const userVolume = useTrackVolume(localParticipant?.getTrackPublication(Track.Source.Microphone)?.track);
+  const { send } = useChat();
+  const micPublishedRef = useRef(false);
 
   const [isMuted, setIsMuted] = useState(false);
   const [isSpeakerMuted, setIsSpeakerMuted] = useState(false);
   const [permissionError, setPermissionError] = useState(false);
+  const [textQuery, setTextQuery] = useState('');
+  const [pendingText, setPendingText] = useState<string | null>(null);
+  const [micStatus, setMicStatus] = useState<string>('');
 
-  // Automatically enable microphone when room connects
+  // Publish microphone - must use setMicrophoneEnabled so LiveKit tags it as SOURCE_MICROPHONE
+  // (the agent's STT pipeline only listens to SOURCE_MICROPHONE tracks)
   useEffect(() => {
-    if (isConnected && localParticipant) {
-      localParticipant.setMicrophoneEnabled(true).catch(() => setPermissionError(true));
-    }
+    if (!isConnected || !localParticipant || micPublishedRef.current) return;
+
+    const publishMic = async () => {
+      try {
+        setMicStatus('Requesting mic...');
+        console.log('[VIP] Enabling microphone via setMicrophoneEnabled...');
+
+        await localParticipant.setMicrophoneEnabled(true);
+
+        micPublishedRef.current = true;
+        const micPub = localParticipant.getTrackPublication(Track.Source.Microphone);
+        const state = micPub?.track?.mediaStreamTrack?.readyState;
+        console.log('[VIP] Mic enabled. readyState:', state, 'isMuted:', micPub?.isMuted);
+        setMicStatus('🎤 Mic active');
+      } catch (err: any) {
+        console.error('[VIP] setMicrophoneEnabled failed, trying getUserMedia fallback:', err);
+        // Fallback: request mic permission directly first then retry
+        try {
+          await navigator.mediaDevices.getUserMedia({ audio: true });
+          await localParticipant.setMicrophoneEnabled(true);
+          micPublishedRef.current = true;
+          setMicStatus('🎤 Mic active');
+          console.log('[VIP] Fallback mic enable succeeded');
+        } catch (fallbackErr: any) {
+          console.error('[VIP] Fallback mic enable also failed:', fallbackErr);
+          setMicStatus('⚠️ Mic blocked – check browser permissions');
+          setPermissionError(true);
+        }
+      }
+    };
+
+    publishMic();
   }, [isConnected, localParticipant]);
+
+
+
+
+  // Send pending text query once room finishes connecting
+  useEffect(() => {
+    if (isConnected && pendingText && send) {
+      send(pendingText).catch((err) => console.error('Send error:', err));
+      setPendingText(null);
+    }
+  }, [isConnected, pendingText, send]);
 
   // Sync Mute button with LiveKit local participant microphone
   const handleToggleMute = () => {
     if (localParticipant) {
       const nextMute = !isMuted;
       setIsMuted(nextMute);
-      localParticipant.setMicrophoneEnabled(!nextMute);
+      const micPub = localParticipant.getTrackPublication(Track.Source.Microphone);
+      if (micPub) {
+        if (nextMute) micPub.mute(); else micPub.unmute();
+      }
     }
+  };
+
+  const handleSendTextQuery = async (queryToSend?: string) => {
+    const raw = queryToSend || textQuery;
+    const message = typeof raw === 'string' ? raw.trim() : '';
+    if (!message) return;
+
+    if (!isConnected) {
+      setPendingText(message);
+      onStartCall();
+    } else if (send) {
+      await send(message);
+    }
+    setTextQuery('');
   };
 
   // Map LiveKit VoiceAssistant state to VoiceOrb AgentState
@@ -83,6 +149,11 @@ export function VoiceInterfacePanel({
 
               {/* Dynamic Agent States */}
               <div className="flex items-center gap-2 mt-0.5">
+                {micStatus && (
+                  <span className="flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                    {micStatus}
+                  </span>
+                )}
                 {currentAgentState === 'idle' && (
                   <span className="flex items-center gap-1.5 text-xs font-semibold text-violet-600 dark:text-violet-400">
                     <span className="size-2 rounded-full bg-violet-500" />
@@ -153,6 +224,46 @@ export function VoiceInterfacePanel({
               onRetryPermission={() => setPermissionError(false)}
               stateLabel={currentAgentState}
             />
+          </div>
+
+          {/* Quick Query Bar */}
+          <div className="mt-6 w-full max-w-lg">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleSendTextQuery();
+              }}
+              className="flex items-center gap-2"
+            >
+              <Input
+                type="text"
+                placeholder="Ask about prices or stock (e.g. गेहूं का आटा क्या भाव है?)..."
+                value={textQuery}
+                onChange={(e) => setTextQuery(e.target.value)}
+                className="rounded-2xl border-border/70 bg-background/60 shadow-xs"
+              />
+              <Button type="submit" size="icon" className="rounded-2xl bg-violet-600 text-white hover:bg-violet-700 shrink-0">
+                <Send className="size-4" />
+              </Button>
+            </form>
+
+            <div className="mt-3 flex flex-wrap gap-1.5 justify-center">
+              {[
+                'गेहूं का आटा क्या भाव है?',
+                'अमूल दूध मिलेगा क्या?',
+                '5 किलो आटा का कितना दाम हुआ?',
+              ].map((query, i) => (
+                <button
+                  key={i}
+                  suppressHydrationWarning
+                  type="button"
+                  onClick={() => handleSendTextQuery(query)}
+                  className="rounded-full border border-violet-500/20 bg-violet-500/10 px-2.5 py-0.5 text-[11px] font-medium text-violet-600 dark:text-violet-300 hover:bg-violet-500/20"
+                >
+                  {query}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 

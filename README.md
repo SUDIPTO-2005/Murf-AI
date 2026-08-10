@@ -36,6 +36,22 @@ flowchart LR
 
 ---
 
+## Day 5 — The Tools (Vyapar AI / Local Commerce)
+
+Vyapar AI is equipped with real domain tools to fetch product prices, verify stock availability, and compute order totals:
+
+1. **Product Inventory Lookup (`lookup_product_inventory`)**:
+   - Fetches product price per unit, current stock status (`in_stock: true/false`), store location, and data freshness timestamp (`data_as_of`).
+   - Uses a hand-built local SQLite dataset (`inventory` table in `vyapar_memory.db`) seeded with daily local store items (Atta, Sugar, Rice, Dal, Mustard Oil, Milk, Salt).
+2. **Order Total Computation (`compute_order_total`)**:
+   - Calculates item subtotal, delivery fee, and grand total in real-time.
+3. **Out-Loud Failure & Stock Handling**:
+   - Handles missing items or out-of-stock items gracefully by returning structured responses spoken out loud in Devanagari script (e.g. *"माफ़ कीजिये, अमूल दूध अभी स्टॉक में उपलब्ध नहीं है..."*) without hallucinating prices.
+4. **Data Freshness / Timestamps**:
+   - Includes real-time timestamps (e.g., `"10 August 2026, 06:51 PM"`) so the voice assistant accurately states when the stock/rate data was updated.
+
+---
+
 ## Quickstart
 
 ### Prerequisites

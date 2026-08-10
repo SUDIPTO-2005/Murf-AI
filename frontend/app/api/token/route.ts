@@ -56,7 +56,7 @@ export async function POST(req: Request) {
     // Generate participant token using persistent user identity
     const participantName = 'user';
     const participantIdentity = persistentId;
-    const roomName = `room_${persistentId}`;
+    const roomName = `room_${persistentId}_${Date.now()}`;
 
     const participantToken = await createParticipantToken(
       { 

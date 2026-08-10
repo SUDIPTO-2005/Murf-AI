@@ -194,6 +194,7 @@ export function ProductCard({ product, onAskAI, compact = false }: ProductCardPr
               <span className="text-xs font-semibold text-foreground">Quantity:</span>
               <div className="flex items-center gap-3 rounded-lg border border-border px-3 py-1">
                 <button
+                  suppressHydrationWarning
                   type="button"
                   onClick={() => setQuantity(Math.max(1, quantity - 1))}
                   className="text-muted-foreground hover:text-foreground font-bold"
@@ -202,6 +203,7 @@ export function ProductCard({ product, onAskAI, compact = false }: ProductCardPr
                 </button>
                 <span className="text-xs font-bold w-4 text-center">{quantity}</span>
                 <button
+                  suppressHydrationWarning
                   type="button"
                   onClick={() => setQuantity(quantity + 1)}
                   className="text-muted-foreground hover:text-foreground font-bold"

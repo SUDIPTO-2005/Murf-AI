@@ -32,7 +32,7 @@ export function Navbar({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-border/40 bg-background/80 backdrop-blur-md transition-all">
+    <header className="sticky top-0 z-50 w-full border-b border-border/40 bg-background/80 backdrop-blur-md transition-all" suppressHydrationWarning>
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
         
         {/* Brand Logo & Wordmark */}
@@ -70,6 +70,7 @@ export function Navbar({
           {/* Desktop Navigation Links */}
           <nav className="hidden items-center gap-1 md:flex">
             <button
+              suppressHydrationWarning
               onClick={() => onViewChange('landing')}
               className={cn(
                 'rounded-lg px-3 py-1.5 text-xs font-medium transition-colors',
@@ -110,6 +111,7 @@ export function Navbar({
           {/* Mode Switcher: Consumer Voice App vs Merchant Dashboard */}
           <div className="flex items-center rounded-xl bg-muted p-1 border border-border/50">
             <button
+              suppressHydrationWarning
               onClick={() => onViewChange('landing')}
               className={cn(
                 'flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium transition-all',
@@ -122,6 +124,7 @@ export function Navbar({
               <span>Voice App</span>
             </button>
             <button
+              suppressHydrationWarning
               onClick={() => onViewChange('dashboard')}
               className={cn(
                 'flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium transition-all',
@@ -210,6 +213,7 @@ export function Navbar({
 
             <nav className="flex flex-col gap-1 text-sm font-medium">
               <button
+                suppressHydrationWarning
                 onClick={() => {
                   onViewChange('landing');
                   setMobileMenuOpen(false);

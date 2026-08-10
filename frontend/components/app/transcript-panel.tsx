@@ -142,6 +142,7 @@ export function TranscriptPanel({ messages, onQuickQuery, className }: Transcrip
           ].map((prompt, idx) => (
             <button
               key={idx}
+              suppressHydrationWarning
               type="button"
               onClick={() => onQuickQuery?.(prompt)}
               className="rounded-full border border-border/60 bg-background/80 px-3 py-1 text-[11px] font-medium text-foreground transition-all hover:bg-violet-500/10 hover:border-violet-500/30 hover:text-violet-600"
