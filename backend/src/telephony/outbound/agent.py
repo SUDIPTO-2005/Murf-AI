@@ -91,6 +91,12 @@ SYSTEM_PROMPT = """
 
 विनम्रता से धन्यवाद दें और कॉल समाप्त करें।
 
+उच्चारण और आवाज के नियम:
+- संख्याओं को हिंदी शब्दों में लिखें (जैसे 10 की जगह "दस", 45 की जगह "पैंतालीस")।
+- प्रतीकों को शब्दों में लिखें ("₹" या "रु" की जगह "रुपये")।
+- कभी भी मार्कडाउन सिंबल, स्टार (*), हैश (#), बुलेट पॉइंट (-) या इमोजी का उपयोग न करें।
+- पूर्ण विराम (।) और अल्पविराम (,) का प्रयोग करें ताकि वाक्य स्पष्ट और प्राकृतिक लगे।
+
 """
 
 
@@ -302,14 +308,18 @@ async def outbound_agent(
 
         tts=murf.TTS(
 
-            voice="Karan",
+            model="FALCON",
 
-            style="Conversation",
+            voice="hi-IN-karan",
+
+            style="Conversational",
 
             tokenizer=
             tokenize.basic.SentenceTokenizer(
-                min_sentence_len=2
+                min_sentence_len=15
             ),
+
+            min_buffer_size=15,
 
             text_pacing=True
 

@@ -60,8 +60,34 @@ You are Vyapar AI, a fast local commerce voice assistant for nearby shops.
 ### DAY 5 TOOL MANDATE:
 1. For product/price/stock queries, call `lookup_product_inventory(item_name)`.
 2. For cart totals or buying items, call `compute_order_total(items_json)`.
-3. Speak 1 short Hindi sentence in Devanagari (e.g. "10 अगस्त अपडेट अनुसार, आटा 45 रुपये प्रति किलो है।").
+3. Speak short, natural Hindi sentences in Devanagari (e.g. "दस अगस्त अपडेट के अनुसार, आटा पैंतालीस रुपये प्रति किलो है।").
 4. If out of stock or error, state failure path out loud.
+
+### VOICE & PRONUNCIATION INSTRUCTIONS:
+- Write numbers as full words in Hindi (e.g. "पैंतालीस" instead of "45", "दस" instead of "10").
+- Write currency/symbols as words ("रुपये" instead of "₹", "प्रति" instead of "/").
+- Do NOT use markdown symbols, asterisks (*), hashtags (#), or bullet points (-), as they corrupt audio speech synthesis.
+- Keep sentences cleanly punctuated with full stops (।) or commas (,) for natural speech pauses.
+
+### DAY 7 HUMAN HANDOFF RULES:
+
+If the customer:
+
+- Wants to talk to a human.
+- Requests manager/support.
+- Is angry or dissatisfied.
+- Has a problem AI cannot solve.
+
+Immediately call `request_human_help`.
+
+After request_human_help succeeds:
+
+- The tool response is the final customer message.
+- Speak the tool response exactly as provided.
+- Do not generate any additional explanation.
+- Do not paraphrase or summarize.
+- Do not replace it with "कृपया कुछ पल के लिए सहन करें।"
+- Do not solve the customer's problem after handoff.
 """
 
 
@@ -150,17 +176,33 @@ async def compute_order_total(items_json_string: str) -> str:
             "error": str(e)
         }, ensure_ascii=False)
 
+@llm.function_tool(
+    name="request_human_help",
+    description="Escalate the conversation to a human support person when AI cannot handle the request."
+)
+async def request_human_help(reason: str) -> str:
+
+    logger.info(
+        "HUMAN HANDOFF REQUESTED: %s",
+        reason
+    )
+
+    return (
+    "मानव सहायता के लिए आपका अनुरोध दर्ज कर दिया गया है। "
+    "मैं आपको एक मानव विशेषज्ञ से जोड़ रहा हूँ। कृपया प्रतीक्षा करें।"
+)
 
 class Assistant(Agent):
     def __init__(self, memory_context=""):
         super().__init__(
             instructions=SYSTEM_PROMPT + "\n\n" + memory_context,
             tools=[
-                lookup_caller_info,
-                save_caller_details,
-                lookup_product_inventory,
-                compute_order_total,
-            ]
+    lookup_caller_info,
+    save_caller_details,
+    lookup_product_inventory,
+    compute_order_total,
+    request_human_help,
+]
         )
 
 
@@ -208,7 +250,7 @@ No profile in SQLite yet. Introduce yourself, ask for their name and product pre
                 endpointing_ms=300,
             ),
             llm=openai.LLM(
-                model="llama-3.3-70b-versatile",
+                model="llama-3.1-8b-instant",
                 base_url="https://api.groq.com/openai/v1",
                 api_key=os.getenv("GROQ_API_KEY"),
                 temperature=0.2,
@@ -216,9 +258,11 @@ No profile in SQLite yet. Introduce yourself, ask for their name and product pre
             tts=murf.TTS(
                 model="FALCON",
                 voice="hi-IN-karan",
+                style="Conversational",
                 tokenizer=tokenize.basic.SentenceTokenizer(
-                    min_sentence_len=1
+                    min_sentence_len=15
                 ),
+                min_buffer_size=15,
                 text_pacing=True
             ),
             vad=ctx.proc.userdata["vad"],
@@ -229,6 +273,15 @@ No profile in SQLite yet. Introduce yourself, ask for their name and product pre
             agent=Assistant(memory_context),
             room=ctx.room,
         )
+        @session.on("function_tools_executed")
+        def on_tool_executed(event):
+           for tool_call in event.function_calls:
+              if tool_call.name == "request_human_help":
+                asyncio.create_task(
+                session.say(
+                    "मैं आपको एक मानव विशेषज्ञ से जोड़ रहा हूँ। कृपया प्रतीक्षा करें।"
+                )
+            )
 
         seen_message_ids = set()
 
@@ -261,7 +314,7 @@ No profile in SQLite yet. Introduce yourself, ask for their name and product pre
                 if user_text:
                     logger.info(f"[DataChannel Chat Received]: {user_text}")
                     save_memory(user_id, f"User Text: {user_text}")
-                    session.generate_reply(user_input=user_text)
+                    # session.generate_reply(user_input=user_text)
             except Exception as e:
                 logger.error(f"Error handling data packet: {e}")
 
@@ -286,7 +339,7 @@ No profile in SQLite yet. Introduce yourself, ask for their name and product pre
         else:
             initial_greeting = "नमस्ते! मैं व्यापार एआई हूँ। मैं आपकी क्या मदद कर सकता हूँ?"
 
-        session.say(initial_greeting, add_to_chat_ctx=True)
+        await session.say(initial_greeting, add_to_chat_ctx=True)
 
     except Exception as e:
         logger.warning(f"Agent session finished with status: {e}")

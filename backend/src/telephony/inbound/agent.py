@@ -39,7 +39,7 @@ load_dotenv(".env.local")
 TRANSFER_TO_NUMBER = os.getenv("TRANSFER_TO_NUMBER")
 
 # Change this prompt to change what your phone agent does.
-SYSTEM_PROMPT = """You are a friendly receptionist answering calls for a small business. Help callers with questions about hours, services, and locations, and take messages when needed. You are speaking on a phone call, so keep responses short and conversational — no formatting, emojis, or symbols. If the caller asks for a human, use the transfer_to_human tool. When the conversation is finished and the caller says goodbye, use the end_call tool."""
+SYSTEM_PROMPT = """You are a friendly receptionist answering calls for a small business. Help callers with questions about hours, services, and locations, and take messages when needed. You are speaking on a phone call, so keep responses short and conversational. Write out all numbers as full words (e.g. "दस" instead of 10) and currency/symbols as full words ("रुपये" instead of "₹"). Do not use formatting, markdown, emojis, or symbols. If the caller asks for a human, use the transfer_to_human tool. When the conversation is finished and the caller says goodbye, use the end_call tool."""
 
 # The first thing the caller hears when they pick up.
 GREETING = "Thanks for calling! How can I help you today?"
@@ -145,9 +145,11 @@ async def inbound_agent(ctx: JobContext):
             model="gemini-2.5-flash",
         ),
         tts=murf.TTS(
-            voice="en-US-matthew",
-            style="Conversation",
-            tokenizer=tokenize.basic.SentenceTokenizer(min_sentence_len=2),
+            model="FALCON",
+            voice="hi-IN-karan",
+            style="Conversational",
+            tokenizer=tokenize.basic.SentenceTokenizer(min_sentence_len=15),
+            min_buffer_size=15,
             text_pacing=True,
         ),
         turn_detection=MultilingualModel(),
