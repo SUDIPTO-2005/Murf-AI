@@ -216,6 +216,15 @@ export function DashboardView() {
               ))}
             </div>
 
+            <Button 
+              size="sm" 
+              onClick={() => setActiveTab('analytics')}
+              className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-xl shadow-xs"
+            >
+              <BarChart3 className="size-4" />
+              <span>Call Analytics (Day 8)</span>
+            </Button>
+
             <Button size="sm" className="gap-1.5 bg-violet-600 hover:bg-violet-700 text-white font-semibold text-xs rounded-xl shadow-xs">
               <Plus className="size-4" />
               <span>Add Product</span>
@@ -468,8 +477,19 @@ export function DashboardView() {
           </div>
         )}
 
-        {/* TAB 5, 6, 7 Placeholders (Customers, Analytics, Settings) */}
-        {(activeTab === 'customers' || activeTab === 'analytics' || activeTab === 'settings') && (
+        {/* TAB 6: DAY 8 CALL ANALYTICS DASHBOARD EMBEDDED */}
+        {activeTab === 'analytics' && (
+          <div className="mt-6 rounded-3xl border border-border/60 bg-card overflow-hidden shadow-xl animate-in fade-in-50">
+            <iframe
+              src="http://localhost:8080"
+              className="w-full h-[820px] border-0 rounded-3xl"
+              title="Day 8 Call Analytics Dashboard"
+            />
+          </div>
+        )}
+
+        {/* TAB 5, 7 Placeholders (Customers, Settings) */}
+        {(activeTab === 'customers' || activeTab === 'settings') && (
           <div className="mt-6 rounded-3xl border border-border/60 bg-card p-12 text-center shadow-xs animate-in fade-in-50">
             <div className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-violet-500/10 text-violet-600 mb-3">
               <Sparkles className="size-6" />

@@ -23,7 +23,7 @@ export function VoiceInterfacePanel({
   const { localParticipant } = useLocalParticipant();
   const { state: vaState, audioTrack: agentAudioTrack } = useVoiceAssistant();
   const agentVolume = useTrackVolume(agentAudioTrack);
-  const userVolume = useTrackVolume(localParticipant?.getTrackPublication(Track.Source.Microphone)?.track);
+  const userVolume = useTrackVolume(localParticipant?.getTrackPublication(Track.Source.Microphone)?.track as any);
   const { send } = useChat();
   const micPublishedRef = useRef(false);
 
