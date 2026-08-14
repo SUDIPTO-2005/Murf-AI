@@ -3,7 +3,7 @@ import sys
 import os
 import json
 import asyncio
-
+from specialist_agent import SupportSpecialistAgent
 from dotenv import load_dotenv
 
 if sys.platform == "win32":
@@ -88,6 +88,13 @@ After request_human_help succeeds:
 - Do not paraphrase or summarize.
 - Do not replace it with "कृपया कुछ पल के लिए सहन करें।"
 - Do not solve the customer's problem after handoff.
+
+अगर ग्राहक:
+- सपोर्ट समस्या पूछता है
+- शिकायत करता है
+- किसी विशेषज्ञ से बात करना चाहता है
+
+तो transfer_to_support tool का उपयोग करें।
 """
 
 
@@ -192,6 +199,17 @@ async def request_human_help(reason: str) -> str:
     "मैं आपको एक मानव विशेषज्ञ से जोड़ रहा हूँ। कृपया प्रतीक्षा करें।"
 )
 
+from livekit.agents import function_tool
+
+
+@function_tool
+async def transfer_to_support():
+    """
+    Transfer customer to support specialist.
+    """
+
+    return SupportSpecialistAgent()
+
 class Assistant(Agent):
     def __init__(self, memory_context=""):
         super().__init__(
@@ -202,6 +220,7 @@ class Assistant(Agent):
     lookup_product_inventory,
     compute_order_total,
     request_human_help,
+    transfer_to_support,
 ]
         )
 
@@ -357,3 +376,4 @@ if __name__ == "__main__":
             agent_name="my-agent",
         )
     )
+    
